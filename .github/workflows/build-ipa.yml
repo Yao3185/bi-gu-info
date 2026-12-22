@@ -1,0 +1,60 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          unzip -q bi-gu-ios-app.zip
+          test -d BiGuInfo/BiGuInfo.xcodeproj
+
+      - name: Select latest Xcode
+        run: |
+          LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$LATEST_XCODE" ]; then
+            echo "Selecting $LATEST_XCODE"
+            sudo xcode-select -s "$LATEST_XCODE"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version || true
+          swift --version || true
+
+      - name: Build without code signing
+        working-directory: BiGuInfo
+        run: |
+          xcodebuild \
+            -project BiGuInfo.xcodeproj \
+            -scheme BiGuInfo \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        working-directory: BiGuInfo
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/BiGuInfo.app"
+          test -d "$APP_PATH"
+          rm -rf Payload ../BiGuInfo-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry ../BiGuInfo-unsigned.ipa Payload
+          ls -lh ../BiGuInfo-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BiGuInfo-unsigned-ipa
+          path: BiGuInfo-unsigned.ipa
+          if-no-files-found: error
